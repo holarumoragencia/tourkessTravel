@@ -28,18 +28,20 @@ V_ARCOS = "afc6f76a-11995276_3840_2160_25fps.mp4"
 V_SOMBRILLAS = "5025648c-10481166-hd_1920_1080_30fps.mp4"
 V_PABLO = "535bdabf-WhatsApp_Video_2026-06-22_at_11.39.33_1.mp4"
 V_SOMBRAS = "c8a562ce-WhatsApp_Video_2026-12-07_at_11.12.19.mp4"
+V_CAMELLO = "7579dcb1-12068163-hd_1920_1080_30fps.mp4"
 
-# Fondo detrás de Pablo (vertical). None = el mismo video desenfocado.
-PABLO_BG = None
+# Fondo detrás de Pablo (vertical)
+PABLO_BG = "17.webp"
 
-# Bloques: (id_texto, tipo, fuente, duración, inicio_en_fuente)
+# Bloques: (id_texto, tipo, fuente, duración, parámetros)
+#   foto: zoom (inicio, fin) y punto focal (x, y) en fracción de la imagen
 BLOCKS = [
-    ("titulo", "video", V_SOMBRAS, 1.8, 2.0),
-    ("frase1", "video", V_ARCOS, 1.6, 13.0),
-    ("frase2", "video", V_SOMBRILLAS, 1.6, 0.5),
-    ("fecha", "video", V_CALLES, 1.5, 6.0),
-    ("pablo", "pablo", V_PABLO, 1.9, 152.5),
-    ("cierre", "video", V_SOMBRILLAS, 2.9, 3.5),
+    ("titulo", "foto", "16.jpg", 1.8, {"z": (1.0, 1.12), "f": (0.55, 0.45)}),
+    ("frase1", "foto", "20.jpg", 1.6, {"z": (1.0, 1.10), "f": (0.5, 0.35)}),
+    ("frase2", "video", V_CAMELLO, 1.6, {"ss": 2.0}),
+    ("fecha", "foto", "18.jpg", 1.5, {"z": (1.0, 1.10), "f": (0.45, 0.5)}),
+    ("pablo", "pablo", V_PABLO, 1.9, {"ss": 152.5}),
+    ("cierre", "foto", "19.webp", 2.9, {"z": (1.0, 1.10), "f": (0.6, 0.6)}),
 ]
 WIPE = 0.32  # duración del barrido diagonal
 
@@ -76,7 +78,8 @@ def ease_io(x):
 
 # ---------- fuentes de imagen ----------
 
-def ff_frames(path, ss, dur, vf, extra_inputs=()):
+def ff_frames(path, ss, dur, vf, extra_inputs=(), size=(W, H)):
+    fw_, fh_ = size
     cmd = ["ffmpeg", "-v", "error", "-ss", str(ss), "-t", str(dur + 0.3), "-i", str(path)]
     for e in extra_inputs:
         cmd += ["-loop", "1", "-i", str(e)]
@@ -85,9 +88,9 @@ def ff_frames(path, ss, dur, vf, extra_inputs=()):
     last = None
     try:
         for _ in range(round(dur * FPS) + 2):
-            buf = p.stdout.read(W * H * 3)
-            if len(buf) == W * H * 3:
-                last = np.frombuffer(buf, np.uint8).reshape(H, W, 3).astype(np.float32)
+            buf = p.stdout.read(fw_ * fh_ * 3)
+            if len(buf) == fw_ * fh_ * 3:
+                last = np.frombuffer(buf, np.uint8).reshape(fh_, fw_, 3).astype(np.float32)
             yield last
     finally:
         p.kill()
@@ -97,20 +100,50 @@ PABLO_W = round(H * 9 / 16) // 2 * 2
 PABLO_X = W - PABLO_W - 170
 
 
-def block_frames(kind, src, dur, ss):
-    if kind == "video":
-        vf = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}"
-        return ff_frames(VIDEOS / src, ss, dur, vf)
-    # Pablo: video vertical a la derecha sobre un fondo
-    if PABLO_BG:
-        vf = (f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-              f"eq=brightness=-0.05[bg];[0:v]scale=-2:{H}:flags=lanczos[fg];"
-              f"[bg][fg]overlay=x={PABLO_X}:y=0:shortest=1")
-        return ff_frames(VIDEOS / src, ss, dur, vf, extra_inputs=[PABLO_BG])
-    vf = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-          f"boxblur=30:3,eq=brightness=-0.1[bg];[b]scale=-2:{H}:flags=lanczos[fg];"
-          f"[bg][fg]overlay=x={PABLO_X}:y=0")
-    return ff_frames(VIDEOS / src, ss, dur, vf)
+def photo_frames(name, dur, z, focus):
+    """Ken Burns: zoom in lento y continuo hacia un punto focal."""
+    src = Image.open(FOTOS / name).convert("RGB")
+    iw, ih = src.size
+    sc = max(W / iw, H / ih) * 1.25
+    base = src.resize((round(iw * sc), round(ih * sc)), Image.LANCZOS)
+    bw, bh = base.size
+    n = round(dur * FPS) + 2
+    for k in range(n):
+        p = k / max(1, n - 1)
+        zz = z[0] + (z[1] - z[0]) * p
+        cw, ch = W * 1.25 / zz, H * 1.25 / zz
+        # el centro se mueve del centro de la imagen hacia el punto focal
+        cx = bw * (0.5 + (focus[0] - 0.5) * p * 0.6)
+        cy = bh * (0.5 + (focus[1] - 0.5) * p * 0.6)
+        cx = min(max(cx, cw / 2), bw - cw / 2)
+        cy = min(max(cy, ch / 2), bh - ch / 2)
+        box = (cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)
+        yield np.asarray(base.resize((W, H), Image.BICUBIC, box=box), dtype=np.float32)
+
+
+def pablo_frames(src, dur, ss):
+    """Pablo vertical a la derecha sobre la foto de fondo con zoom lento."""
+    vf = f"[0:v]scale={PABLO_W}:{H}:flags=lanczos"
+    fg = ff_frames(VIDEOS / src, ss, dur, vf, size=(PABLO_W, H))
+    bg = photo_frames(PABLO_BG, dur, (1.0, 1.08), (0.5, 0.55))
+    # sombra suave alrededor del recuadro
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).rectangle((PABLO_X, 0, PABLO_X + PABLO_W, H), fill=200)
+    sh = (np.asarray(m.filter(ImageFilter.GaussianBlur(40)), np.float32) / 255.0)[..., None]
+    for b, f in zip(bg, fg):
+        b = b * 0.85 * (1 - sh * 0.8)
+        if f is not None:
+            b[:, PABLO_X:PABLO_X + PABLO_W] = f
+        yield b
+
+
+def block_frames(kind, src, dur, prm):
+    if kind == "foto":
+        return photo_frames(src, dur, prm["z"], prm["f"])
+    if kind == "pablo":
+        return pablo_frames(src, dur, prm["ss"])
+    vf = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}"
+    return ff_frames(VIDEOS / src, prm["ss"], dur, vf)
 
 
 # ---------- textos ----------
@@ -171,7 +204,7 @@ def build_texts():
         logo,
         layer([("Consultá con Favio por WhatsApp", small, MINT, 4, 565)]),
         layer([("+54 9 3512 07-4454", font(PLAYFAIR, 140, 500), CREAM, 4, 690)]),
-        layer([("Argelia y Túnez · Salida grupal 11 mar 2027", small, YELLOW, 4, 812)]),
+        layer([("Argelia y Túnez · Salida grupal 11 mar 2027", small, YELLOW, 4, 835)]),
     ]
     return T, cierre
 
@@ -239,8 +272,8 @@ def main():
 
     def frame_of(i):
         if i not in gens:
-            kind, src, dur, ss = BLOCKS[i][1:]
-            gens[i] = block_frames(kind, src, dur + WIPE, ss)
+            kind, src, dur, prm = BLOCKS[i][1:]
+            gens[i] = block_frames(kind, src, dur + WIPE, prm)
         fr = next(gens[i], None)
         if fr is not None:
             last[i] = fr
