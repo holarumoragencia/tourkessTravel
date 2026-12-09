@@ -201,18 +201,18 @@ TXT = {}
 
 
 def build_text():
-    TXT["title"] = text_layer("ECLIPSE ANULAR", PLAY4, 118, WHITE, 0.06)
-    TXT["sub"] = text_layer("de Sol y Somuncurá", MONT5, 40, WHITE, 0.08)
-    TXT["s2a"] = text_layer("Desde la playa de Sierra Grande, Chubut,", MONT5, 32, WHITE, 0.06)
-    TXT["s2b"] = text_layer("el anillo de fuego sobre el mar", PLAY6, 76, YELLOW, 0.0)
-    TXT["s3a"] = text_layer("Salida grupal", MONT5, 32, WHITE, 0.08)
-    TXT["s3b"] = text_layer("4 de febrero 2027", PLAY6, 84, YELLOW, 0.0)
-    TXT["s3c"] = text_layer("7 noches · Costa patagónica y Meseta de Somuncurá", MONT5, 30, WHITE, 0.06)
-    TXT["s4a"] = text_layer("Viví el eclipse en grupo, acompañados por", MONT5, 32, WHITE, 0.06)
-    TXT["s4b"] = text_layer("Pablo Sigismondi", PLAY6, 92, YELLOW, 0.0)
+    TXT["title"] = text_layer("ECLIPSE ANULAR", PLAY4, 140, WHITE, 0.07)
+    TXT["sub"] = text_layer("de Sol y Somuncurá", MONT5, 40, WHITE, 0.10)
+    TXT["s2a"] = text_layer("Desde la playa de Sierra Grande, Chubut,", MONT5, 38, WHITE, 0.06)
+    TXT["s2b"] = text_layer("el anillo de fuego sobre el mar", PLAY6, 86, YELLOW, 0.0)
+    TXT["s3a"] = text_layer("Salida grupal", MONT5, 38, WHITE, 0.08)
+    TXT["s3b"] = text_layer("4 de febrero 2027", PLAY6, 92, YELLOW, 0.0)
+    TXT["s3c"] = text_layer("7 noches · Costa patagónica y Meseta de Somuncurá", MONT5, 36, WHITE, 0.06)
+    TXT["s4a"] = text_layer("Viví el eclipse en grupo, acompañados por", MONT5, 38, WHITE, 0.06)
+    TXT["s4b"] = text_layer("Pablo Sigismondi", PLAY6, 96, YELLOW, 0.0)
     TXT["c1"] = text_layer("Consultá con Favio por WhatsApp", MONT5, 40, MINT_TXT, 0.10)
     TXT["c2"] = text_layer("+54 9 3512 07-4454", PLAY4, 84, WHITE, 0.02)
-    TXT["c3"] = text_layer("Eclipse anular · Salida grupal 4 feb 2027", MONT5, 26, YELLOW, 0.06)
+    TXT["c3"] = text_layer("Eclipse anular · Salida grupal 4 feb 2027", MONT5, 30, YELLOW, 0.06)
     logo = Image.open(HERE.parent / "motion" / "assets" / "logo_tourkess.png").convert("RGBA")
     lw = 620
     TXT["logo"] = logo.resize((lw, round(logo.height * lw / logo.width)), Image.LANCZOS)
@@ -223,8 +223,8 @@ def build_text():
 CLIPS = {
     "tele": ("telescopio_parcial.mp4", 2.0, 8.5, "scale=1920:1080"),
     "playa": ("playa_patagonica.mp4", 56.0, 1.0, "scale=1920:1080"),
-    "anillo": ("anillo_publico_vertical.mp4", 13.0, 1.0, "crop=1080:608:0:560,scale=1920:1080"),
-    "gente": ("anillo_publico_vertical.mp4", 0.5, 1.0, "crop=1080:608:0:500,scale=1920:1080"),
+    "anillo": ("anillo_publico_vertical.mp4", 13.0, 1.0, "crop=1080:608:0:600,scale=1920:1080"),
+    "gente": ("anillo_publico_vertical.mp4", 0.5, 1.0, "crop=1080:608:0:640,scale=1920:1080"),
 }
 CLIP_FRAMES = 80
 
@@ -255,49 +255,61 @@ def finish(arr):
     return Image.fromarray(np.clip(arr * VIG, 0, 255).astype(np.uint8)).convert("RGBA")
 
 
+def sun_track(arr, target=(W / 2, 235)):
+    """Recentra el sol del telescopio (el original se desplaza en cuadro)."""
+    lum = arr.mean(-1)
+    ys, xs = np.nonzero(lum > 120)
+    if len(xs) == 0:
+        return arr
+    # centro del disco completo: bbox del area iluminada
+    cx, cy = (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
+    r = max(xs.max() - xs.min(), ys.max() - ys.min()) / 2
+    cy = ys.max() - r          # la mordida esta arriba: usar el borde inferior
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    k = 0.62
+    w, h = W / k, H / k
+    x0, y0 = cx - target[0] / k, cy - target[1] / k
+    img = img.transform((W, H), Image.EXTENT, (x0, y0, x0 + w, y0 + h),
+                        resample=Image.BICUBIC, fillcolor=(0, 0, 0))
+    return np.array(img).astype(np.float32)
+
+
+def block(img, t, start, lines):
+    """Bloque de textos centrado; lines = [(clave, cy, retardo)]."""
+    for key, cy, d in lines:
+        o, dy = text_in(t, start + d, 0.6)
+        put_text(img, TXT[key], cy, o, dy)
+
+
 def scene1(t):
     # time-lapse por telescopio: la luna va cubriendo el sol
-    arr = clip("tele", t, zoom=lerp(1.0, 1.08, ease_io(prog(t, 0, T1 + WIPE))), dy=110)
+    arr = sun_track(clip("tele", t))
     img = finish(arr)
-    o, dy = text_in(t, 0.35, 0.8)
-    put_text(img, TXT["title"], 150, o, dy)
-    o, dy = text_in(t, 0.75)
-    put_text(img, TXT["sub"], 250, o, dy)
+    block(img, t, 0.3, [("title", 575, 0.0), ("sub", 700, 0.35)])
     return img
 
 
 def scene2(t):
     s = T1 - WIPE / 2
-    arr = clip("playa", t - s, zoom=lerp(1.04, 1.12, prog(t, s, T2 - s + WIPE))) * scrim(300, 170, 0.32)
+    arr = clip("playa", t - s, zoom=lerp(1.04, 1.10, prog(t, s, T2 - s + WIPE))) * scrim(530, 190, 0.6)
     img = finish(arr)
-    o, dy = text_in(t, T1 + 0.1)
-    put_text(img, TXT["s2a"], 255, o, dy)
-    o, dy = text_in(t, T1 + 0.3)
-    put_text(img, TXT["s2b"], 335, o, dy)
+    block(img, t, T1 + 0.05, [("s2a", 478, 0.0), ("s2b", 575, 0.2)])
     return img
 
 
 def scene3(t):
     s = T2 - WIPE / 2
-    arr = clip("anillo", t - s, zoom=lerp(1.0, 1.06, prog(t, s, T3 - s + WIPE))) * scrim(790, 190, 0.45)
+    arr = clip("anillo", t - s, zoom=lerp(1.0, 1.05, prog(t, s, T3 - s + WIPE))) * scrim(560, 260, 0.42)
     img = finish(arr)
-    o, dy = text_in(t, T2 + 0.1)
-    put_text(img, TXT["s3a"], 700, o, dy)
-    o, dy = text_in(t, T2 + 0.25)
-    put_text(img, TXT["s3b"], 785, o, dy)
-    o, dy = text_in(t, T2 + 0.45)
-    put_text(img, TXT["s3c"], 875, o, dy)
+    block(img, t, T2 + 0.05, [("s3a", 465, 0.0), ("s3b", 560, 0.15), ("s3c", 660, 0.3)])
     return img
 
 
 def scene4(t):
     s = T3 - WIPE / 2
-    arr = clip("gente", t - s, zoom=lerp(1.0, 1.06, prog(t, s, T4 - s + WIPE))) * scrim(290, 190, 0.5)
+    arr = clip("gente", t - s, zoom=lerp(1.0, 1.05, prog(t, s, T4 - s + WIPE))) * scrim(540, 200, 0.62)
     img = finish(arr)
-    o, dy = text_in(t, T3 + 0.1)
-    put_text(img, TXT["s4a"], 235, o, dy)
-    o, dy = text_in(t, T3 + 0.3)
-    put_text(img, TXT["s4b"], 330, o, dy)
+    block(img, t, T3 + 0.05, [("s4a", 488, 0.0), ("s4b", 585, 0.2)])
     return img
 
 
