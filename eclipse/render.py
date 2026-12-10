@@ -203,7 +203,7 @@ TXT = {}
 def build_text():
     TXT["title"] = text_layer("ECLIPSE ANULAR", PLAY4, 140, WHITE, 0.07)
     TXT["sub"] = text_layer("de Sol y Somuncurá", MONT5, 40, WHITE, 0.10)
-    TXT["s2a"] = text_layer("Desde la playa de Sierra Grande, Chubut,", MONT5, 38, WHITE, 0.06)
+    TXT["s2a"] = text_layer("Desde la playa de Sierra Grande, Río Negro,", MONT5, 38, WHITE, 0.06)
     TXT["s2b"] = text_layer("el anillo de fuego sobre el mar", PLAY6, 86, YELLOW, 0.0)
     TXT["s3a"] = text_layer("Salida grupal", MONT5, 38, WHITE, 0.08)
     TXT["s3b"] = text_layer("4 de febrero 2027", PLAY6, 92, YELLOW, 0.0)
